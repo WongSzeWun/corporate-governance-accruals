@@ -1,0 +1,1374 @@
+---
+output:
+  html_document:
+    df_print: paged
+  pdf_document:
+    latex_engine: pdflatex
+    fig_caption: false
+    number_sections: false
+geometry:
+- a4paper
+- left=24mm
+- right=24mm
+- top=22mm
+- bottom=24mm
+fontsize: 11pt
+header-includes:
+- \DeclareUnicodeCharacter{2212}{-}
+- \usepackage{booktabs,fancyvrb}
+- \AtBeginDocument{\fvset{fontsize=\fontsize{9}{10.8}\selectfont}}
+- \setlength{\emergencystretch}{3em}
+- \setlength{\parindent}{0pt}
+- \setlength{\parskip}{5pt}
+---
+
+```{=latex}
+\begin{center}
+\vspace*{7mm}
+{\LARGE Director tenure and board refreshment\par}
+\vspace{3mm}
+{\large ACCT 3112: Accounting Data Management and Analytics\par}
+\vspace{2mm}
+{The University of Hong Kong, HKU Business School\par}
+\vspace{5mm}
+\end{center}
+```
+
+##1. Introduction 
+
+In recent years, there has been more dispute over the impact of board structure on firm value, as the composition of board directors is a central mechanism in maintaining fair financial reporting integrity and monitoring management within the company in the field of corporate governance.  Despite the continuous emphasize of the board independence by the regulatory reforms and institutional investors, growing attention has been shifted towards director tenure and board refreshment fairness and. In response, corporate governance, asset managers, etc. are increasingly scrutinizing the extended board service problem, in which 9 to 10 years is regarded as a long-serving tenure, and raise a fundamental question of whether long-serving directors help or hurt the firm’s earnings quality and future stock returns.
+
+## Research Questions (Two-sided hypothesis) 
+This study investigated the multifaceted relationship between board structure and corporate outcomes through 3 main research questions: 
+
+H1. Board Tenure, Turnover and Accrual Magnitude: Is there any relationship between board tenure,  board turnover and the accrual magnitude, in which greater accrual magnitude indicates lower earnings quality? 
+Null Hypothesis (H0,1): Neither board tenure nor turnover has linear relationship with accruals magnitude. 
+Alternative Hypothesis (H1,1): At least 1 (tenure/turnover) has linear relationship with accrual:
+Negative slope on tenure: Longer board tenure result smaller accrual gaps, meaning the "old" tenure benefits the company as they are more experienced. 
+Positive slope on tenure: Longer board tenure result in greater accrual gaps, meaning that "old" tenure may harm the company maybe due to cozy relationships with management.
+Negative slope on turnover: Higher departure rate result in smaller accruals gaps, indicating that fresh oversight may be bring due the "Fresh" tenures, benefiting the company
+Positive slope on turnover: Higher departure rate result in greater accruals gaps, indicating that loss of experienced "memory " may harm the company.
+
+H2: Board Tenure, Turnover and Returns: Is there any relationship between board tenure, board turnover and the future 3,6,12 month raw stock returns ? and also market 3,6,12 months adjusted return after 1 month of board formation date (prevent look ahead)?
+
+We will investigate the relationship with the 2 returns measure separately. 
+
+Null Hypothesis (H0,2): Neither board tenure nor turnover has linear relationship with returns.
+Alternative Hypothesis (H1,2): At least 1 (tenure/turnover) has linear relationship with returns:
+Negative slope on tenure: Longer board tenure result in lower returns.
+Positive slope on tenure: Longer board tenure result in higher returns.
+Negative slope on turnover: Higher departure rate result lower returns. 
+Positive slope on turnover: Higher departure rate result in higher returns. 
+
+H3: Board turnover, Tenure, Accruals and Returns:How does turnover intensity change the relationship between centered board tenure ( comparing with tenure average)  and the accural magnitude or 12-month excess market returns?
+
+We inspect 12-month market excess returns as it is more suitable to use one year as it captures better on market price and turnover.
+
+Null Hypothesis (H0,3): Coefficient on centered board tenure*turnover intensity is 0 for both (accrual and 12 month market excess returns), meaning no effect.
+
+Alternative Hypothesis (H1,3): Coefficient on centered board tenure*turnover intensity is at least one not 0 on accrual or 12 month market excess returns:
+Non zero in accruals:Turnover intensity will change the slope between centered tenure and accrual. 
+Non zero in 12 month market excess returns: Turnover intensity will change the slope between centered tenure and returns.
+
+##	Report Structure
+This report proceeds as follows: Section 2 describes our data source selection, extract data from WRDS, data linking and cleaning. Section 3 describes variable definitions, including accruals measure ,control variables and returns measures. Section 4 presents our empirical findings for H1 to H3, conduct join test (observe both factors, i.e tenure and turnover rate together in H1&H2) and conduct sensitivity test for different market returns measure (and month horizons). Section 5 synthesizes the results, discusses practical implications and limitation. Section 6 presents the conclusion. 
+
+##2. Data Extraction,Linking and Cleaning
+
+We integrate and extract data from WRDS covering fiscal years 2007-2024. Because each database tracks firms and dates slightly differently, we pull the raw tables first, standardize company identifiers and year-month keys, and link them together before running our regressions.
+
+ISS Directors Database: Provides annual director-level governance records from 2007-2024, including director start year, director age, and firm identifiers. 
+
+Compustat: Provides accounting figures including total assets,current assets (ACT), cash and short-term investments (CHE), current liabilities (LCT), debt in current liabilities (DLC), income taxes payable (TXP), and depreciation/amortization (DP). As we will have to calculate the accruals, we extract the data starting in 2006. 
+
+CRSP: Provides monthly stock returns, delisting returns, value-weighted market index returns, and permo and date. 
+
+To ensure that the accounting figures (Compustat) for each firm is match to the primary record for stock trading (CRSP), we filter the CRSP/Compustat link table (ccm_raw) to primary and verified links (linktype in LU or LC; linkprim in P or C).
+
+## Sample Selection and Filtering
+
+First, we standardized the format (id,directors name,date and appointment years) and remove any duplication and filter out company without id/meeting date.
+
+Then, we inspect if there are weird board formation or missing date and mark as "bad_cycle". We also check if any directors name is missing and conflict between appointment years and ages of being directors.Finally, we check if each meeting has a unique id.
+
+Thirdly, we filtered out financial institutions (e.g., banks) and regulated utilities, as their accounting rules and FS/BS structure are different from those of non-financial operating companies.
+
+
+```{r project-setup, echo=TRUE, message=FALSE, warning=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE, message = FALSE, warning = FALSE, error = FALSE,
+  fig.align = "center", dev = "pdf"
+)
+
+library(dplyr)
+library(tidyr)
+library(lubridate)
+library(ggplot2)
+
+```
+
+```{r course-data-read, echo=TRUE}
+
+iss_raw  <- readRDS("iss_directors.rds")
+comp_raw <- readRDS("comp_raw.rds")
+crsp_raw <- readRDS("crsp_raw.rds")
+ccm_raw  <- readRDS("ccm_raw.rds")
+
+```
+
+
+```{r id , echo=TRUE}
+clean_cusip<- function(x) {
+ #Use CUSIP cleaning check
+  z <- toupper(gsub("[[:space:]-]",  "", as.character(x)))
+  ok <- grepl("^([0-9A-Z*@#]{6}|[0-9A-Z*@#]{8}|[0-9A-Z*@#]{9})$", z)
+  ifelse(ok,z,NA_character_) # pass the check =ok, if fails than NA
+} 
+normal_name <- function(x) {
+  z <- tolower(trimws(gsub("[[:space:]]+"," ", x)))
+  ifelse(z == "", NA_character_, z) # turns empty name as NA
+} 
+calendar_year<- function(d) as.integer(format(d, "%Y"))
+```
+
+```{r course-iss-rows, echo=TRUE}
+seats <- iss_raw %>%
+  select(company_id, cusip, year, meetingdate, fullname, dirsince, age) %>%
+  mutate(meeting_date = as_date(meetingdate), source_year = year, id = clean_cusip(cusip),#standardize
+         director = normal_name(fullname), start_text = as.character(dirsince)) %>%
+  mutate(start_year = as.integer(ifelse(grepl("^[0-9]{4}(-[0-9]{2}-[0-9]{2})?$",start_text),
+                                        substr(start_text, 1, 4), NA_character_))) %>%
+  mutate(start_year = ifelse(start_year >= 1800 & start_year <=
+#set as 1800 as our data start at 2007
+  # which is far from 1800, can make sure keep all information 
+  #while filter out any weird year.
+        calendar_year(meeting_date), start_year, NA_integer_)) %>%
+  filter(!is.na(company_id), !is.na(meeting_date)) %>%
+  select(company_id, source_year, meeting_date, id, director, start_year, age) %>%
+  distinct() 
+```
+
+```{r course-roster-screen, echo=TRUE}
+roster_list <- seats %>% distinct(company_id, meeting_date)
+# if there are company that have more than 1 meeting during the year
+#flag as bad cycle cause there may be conflict
+ambiguous_cycles <- seats %>% distinct(company_id, source_year, meeting_date) %>%
+  filter(!is.na(source_year)) %>% count(company_id, source_year) %>% filter(n > 1)
+# Collect firm-years in raw ISS data 
+#where meeting date is missing
+missing_dates <- iss_raw %>% filter(!is.na(company_id), !is.na(year),
+    is.na(meetingdate)) %>%
+  distinct(company_id, source_year = year)
+# combine possible incorrect meeting date 
+#or missing meeting date to create bad cycle
+bad_cycles <- bind_rows(ambiguous_cycles %>% select(company_id, source_year),
+    missing_dates) %>% distinct()
+# Identify meeting dates within `seats` that fall under bad cycles
+ineligible_dates <- seats %>% 
+  semi_join(bad_cycles,
+    by = c("company_id", "source_year")) %>%
+  distinct(company_id, meeting_date) 
+#Group by diretcor and calculate no of years of tenures, 
+#directors age and average year of tenure
+people <- seats %>% 
+  summarize(n_starts = n_distinct(start_year, na.rm = TRUE),n_ages = n_distinct(age, na.rm = TRUE), 
+            start = mean(start_year, na.rm = TRUE), .by = c(company_id, meeting_date, director))
+#True if no director has a missing names, 
+#multiple distinct start years or ages
+roster_checks <- people %>% 
+  summarize(valid_people = sum(is.na(director) | n_starts > 1 | n_ages > 1) == 0,
+      .by = c(company_id, meeting_date))
+#ensure each meeting has only a single valid CUSIP id
+roster_ids <- seats %>% distinct(company_id, meeting_date, id) %>%
+  filter(!is.na(id)) %>% group_by(company_id, meeting_date) %>% filter(n() == 1) %>%
+    ungroup()
+```
+
+##3. Methodology and Variable Construction
+
+## Board Tenure and Refreshment Measures: 
+
+We measure the average tenure of all directors with the meeting to see the tenure composition within the board.
+
+We define “list of directors for that meeting” to be directors serving at the time of the meeting, and the “board size” to be the number of directors on this list. We calculate tenure by comparing the year they were appointed to the board and the year meeting held. If a director joined in the same year as the meeting, we define their year=0.To prevent missing data from incorrectly affecting the average calculation.If there are any NA within year column of directors, we mark that meeting as NA. 
+
+As average tenure alone cannot reflect how the age distribution within the directors in the board, therefore, we calculate the turnover rate and entry rate to see if the how many directors stayed, left, or joined. 
+
+We will track the director turnover rate and entry rate by two consecutive meetings " keeping to track at around 300-430 days between two meeting to prevent any situations that “appointment year” is absent or there are more than a meeting within a year. We set lower as 300 to avoid inter-year meetings and set 430 as maximum to avoid skipping meetings, prevent missing data from intepretating the result.
+
+When matching the name of directors for tracking turnover rate and entry rate, names may be recorded differently across meetings.Therefore, we standadized them to correctly match and inspect the difference if matching by adjusted and unadjusted name.
+
+```{r course-board-tenure, echo=TRUE}
+eligible_rosters <- roster_checks %>% filter(valid_people) %>%
+  # Exclude conflicting ISS-year meeting dates.
+  anti_join(ineligible_dates, by = c("company_id", "meeting_date"))
+
+members <- people %>% 
+  semi_join(eligible_rosters, by = c("company_id", "meeting_date")) #keep only eligible directors
+board_stats <- members %>% 
+  summarize(
+    board_size = n(),
+    known_starts = sum(!is.na(start)), 
+    tenure = mean(calendar_year(meeting_date) - start),
+    .by = c(company_id, meeting_date)) %>%
+mutate(tenure = ifelse(is.na(tenure), NA_real_, tenure)) #calculate the average tenure
+
+roster_order <- roster_list %>%
+  arrange(company_id, meeting_date) %>%
+  group_by(company_id) %>%
+  mutate(prior_date = dplyr::lag(meeting_date)) %>% ungroup() # find out the prior meeting date
+
+pairs <- eligible_rosters %>% left_join(roster_order,
+    by = c("company_id", "meeting_date")) %>%
+  filter(meeting_date - prior_date >= 300, meeting_date - prior_date <= 430) %>% 
+  # measure two consecutive meetings
+  semi_join(eligible_rosters, by = c("company_id", "prior_date" = "meeting_date"))
+```
+
+```{r name standardized, echo=TRUE}
+name_key <- function(full) {
+  z <- gsub("\\([^)]*\\)", " ", full) #remove ()
+  z <- gsub("[[:punct:]]", "", z) #remove punctuation marks
+  z <- trimws(gsub("[[:space:]]+", " ", z)) #remove space
+  z <- gsub("^(dr|prof|sir|mr|mrs|ms) +| +(jr|sr|ii|iii|iv|v)$", "", z) #remove common titles and suffix
+ family <- sub("^.* ", "", z) #extract surname
+ ifelse(grepl(" ", z), paste0(substr(z, 1, 1), "|", family), NA_character_) 
+ # rephrase name to "First Initial|Surname", if no, NA.
+} 
+
+people_keys <- members %>% 
+  mutate(short = name_key(director)) #Add the standalized name to name key
+ 
+safe_dates <- people_keys %>% 
+  summarize(safe = sum(is.na(short)) == 0 &
+    n_distinct(short) == n(), #check no NA and are distinct
+    .by = c(company_id, meeting_date)) %>%
+  filter(safe) %>% #filter out and keep only those safe names
+  select(company_id, meeting_date)
+```
+
+```{r board-turnover, echo=TRUE}
+previous_seats <- pairs %>% 
+  select(company_id, meeting_date, prior_date) %>%
+  inner_join(people_keys %>%
+               select(company_id, meeting_date, director, short,
+        prior_start = start), by = c("company_id", "prior_date" = "meeting_date")) 
+#join the previous seat, short , full anems and date
+
+current_seats <- people_keys %>% 
+  select(company_id, meeting_date, director, short,
+    current_start = start)
+# Identify each current seat using both full 
+#and standardized (short names) of the name
+
+raw_kept <- previous_seats %>% semi_join(current_seats,
+    by = c("company_id", "meeting_date", "director")) %>%
+  count(company_id, meeting_date, name = "exact_kept") # we count the full names of current first
+
+safe_prior <- previous_seats %>% semi_join(safe_dates,
+    by = c("company_id", "prior_date" = "meeting_date")) %>%
+  semi_join(safe_dates, by = c("company_id", "meeting_date")) 
+# filter if both current and prior match id , dtae nad no NA (safe_dates)
+
+matches <- safe_prior %>% 
+  inner_join(current_seats,
+    by = c("company_id", "meeting_date", "short")) %>% #only shows match if all id, date and short names matched
+  filter(is.na(prior_start) | is.na(current_start) | prior_start == current_start)
+#keep only prior/current year is NA
+#or both prior year and current are same if short name are same
+kept <- matches %>% 
+  count(company_id, meeting_date, name = "retained") #retain if the names match 
+```
+
+```{r board-departures, echo=TRUE}
+changes <- safe_prior %>% 
+  count(company_id, meeting_date, name = "prior_size") %>% #count the number of safe_prior
+  left_join(kept, by = c("company_id", "meeting_date")) %>% 
+  mutate(retained = ifelse(is.na(retained), 0L, retained),#replace NA with 0
+      turnover = (prior_size-retained)/prior_size) #calculate the turnover rate
+
+raw_changes <- previous_seats %>%
+  count(company_id, meeting_date,
+    name = "raw_prior_size") %>%
+left_join(raw_kept, by = c("company_id", "meeting_date")) %>%
+  mutate(raw_turnover = (raw_prior_size-ifelse(is.na(exact_kept), 0L, exact_kept))/
+           #if no exact full name match , than treat as 0
+      raw_prior_size) %>% #calculate the full name turnover rate
+  select(company_id, meeting_date, raw_turnover)#keep raw turnover only
+boards <- board_stats %>% 
+  left_join(changes, by = c("company_id", "meeting_date")) %>%
+ mutate(entry_rate = (board_size-retained)/board_size) %>% #calculate the new entry rate using short names
+ left_join(raw_changes, by = c("company_id", "meeting_date")) %>%#join with raw name turnover 
+    left_join(roster_ids, by = c("company_id", "meeting_date")) #join to id
+```
+
+## Earnings and Accruals 
+
+We define the accruals formula as : 
+
+$$TA=\frac{(\Delta ACT-\Delta CHE)-(\Delta LCT-\Delta DLC-\Delta TXP)-DP}{(AT_t+AT_{t-1})/2}$$
+We multiply TA by 100 (to %) for better comparision for our regression model and we takes its absolute values. As we are determining accrual magnitude (H1), if we include the sign, the effect may be cancelled.
+### Prepare the annual accounts and link each board to a company
+
+```{r course-financial-records, echo=TRUE}
+accounts0 <- comp_raw %>% 
+  select(gvkey, datadate, fyear, cusip, sich, at, act, che, lct, dlc, txp, dp, ib, oancf, xidoc, dltt) %>%
+  mutate(gvkey = as.character(gvkey), datadate = as_date(datadate),
+      cid = clean_cusip(cusip)) %>%
+  # Remove unidentifiable rows and exact copies.
+  filter(!is.na(gvkey), gvkey != "", !is.na(datadate)) %>% distinct() %>%
+  # Flag conflicting reports for the same firm and fiscal date.
+  mutate(acct_ok = n() == 1, .by = c(gvkey, datadate)) %>%
+  # Keep an invalid-date marker so matching cannot skip backwards over a conflicting
+  group_by(gvkey, datadate) %>% 
+  slice_head(n = 1) %>% 
+  ungroup()
+accounts <- accounts0 %>% 
+  arrange(gvkey, datadate) %>% 
+  group_by(gvkey) %>%
+  mutate(next_end = dplyr::lead(datadate), next_year = dplyr::lead(fyear),
+      next_ok = dplyr::lead(acct_ok)) %>%
+  mutate(next_at = dplyr::lead(at), next_act = dplyr::lead(act),
+      next_che = dplyr::lead(che), next_lct = dplyr::lead(lct),
+      next_dlc = dplyr::lead(dlc), next_txp = dplyr::lead(txp),
+      next_dp = dplyr::lead(dp), next_ib = dplyr::lead(ib),
+      next_cfo = dplyr::lead(oancf), next_xidoc = dplyr::lead(xidoc)) %>% 
+  ungroup()
+```
+
+```{r course-cusip-matches, echo=TRUE}
+# extracts 6character
+issuer_keys <- accounts %>% 
+  mutate(match_id = substr(cid, 1, 6))
+# retain the full 8character CUSIP if available
+issue_keys <- accounts %>% 
+  filter(nchar(cid) >= 8) %>%
+  mutate(match_id = substr(cid, 1, 8))
+# Index valid records under the appropriate key lengths.
+account_keys <- bind_rows(issuer_keys, issue_keys) %>%
+  filter(acct_ok, !is.na(match_id)) %>%
+  # Only the next date, never a future dollar amount
+  select(match_id, gvkey, datadate, next_end, fyear, sich, at, ib, dltt, dlc)
+# keeps all 6/8 characters 
+match_candidates <- boards %>% 
+  mutate(match_id = substr(id, 1, 8)) %>%
+  filter(!is.na(match_id)) %>% inner_join(account_keys, by = "match_id",
+      relationship = "many-to-many") %>%
+  # Retain only the firm's latest fiscal end known to have occurred by this meeting.
+  filter(datadate <= meeting_date, meeting_date-datadate <= 370,
+      is.na(next_end) | meeting_date<next_end)
+# Keep a board only when exactly one firm matches.
+one_match <- match_candidates %>% group_by(company_id, meeting_date) %>%
+  filter(n_distinct(gvkey) == 1) %>%
+  ungroup()
+# Remove a competing ISS issuer that points to the same GVKEY on the same date.
+matched_boards <- one_match %>%
+  group_by(gvkey, meeting_date) %>%
+  filter(n_distinct(company_id) == 1) %>% 
+  ungroup()
+```
+
+### Date the controls and measure the subsequent accrual gap
+
+```{r course-formation-controls, echo=TRUE}
+universe <- matched_boards %>%
+  # save the matched Compustat fiscal year-end as baseline_end and add 6 months.
+  mutate(baseline_end = datadate, ready = datadate %m+% months(6)) %>%
+  # use anything later formation date 
+  mutate(formation_date = if_else(meeting_date>ready, meeting_date, ready),
+      sic = as.integer(sich)) %>%
+  mutate(year = calendar_year(formation_date), sic2 = sic %/% 100,
+         size = log(ifelse(at>0, at, NA_real_)),
+         leverage =ifelse(at>0, (dltt+dlc)/at, NA_real_),
+         roa = ifelse(at>0, ib/at, NA_real_))
+
+eligible_firms <- universe %>% filter(!is.na(sic), sic >= 100, sic <= 9999,
+                  # Exclude financial firms and utilities, whose accrual processes differ.
+                  !(sic >= 6000 & sic <= 6999), !(sic >= 4900 & sic <= 4999))
+# Prefer the earliest formation if two observations reuse a fiscal or formation year.
+base_rows <- eligible_firms %>% arrange(gvkey, formation_date, meeting_date) %>%
+  # Retain at most one record per firm/fiscal year and per firm/formation year.
+  group_by(gvkey, fyear) %>% 
+  slice_head(n = 1) %>%
+  ungroup() %>% 
+  group_by(gvkey, year) %>%
+    slice_head(n = 1) %>% 
+  ungroup() %>%
+  # Give every retained board a unique observation number
+  mutate(obs_id = row_number())
+```
+
+```{r course-future-income, echo=TRUE}
+future_accounts <- accounts %>%
+  select(gvkey, opening_end = datadate, opening_year = fyear,
+      opening_at = at, opening_act = act, opening_che = che,
+      opening_lct = lct, opening_dlc = dlc, opening_txp = txp,
+      opening_ok = acct_ok,
+      # Use the immediately following annual balance sheet and cash flows
+      earnings_end = next_end, next_year, next_ok,
+      next_at, next_act, next_che, next_lct, next_dlc, next_txp, next_dp,
+      next_ib, next_cfo, next_xidoc)
+first_open <- base_rows %>% 
+  select(obs_id, gvkey, formation_date) %>%
+  # only consider fiscal period within the matched firm
+  inner_join(future_accounts, by = "gvkey", relationship = "many-to-many") %>%
+  # filter out only opening -ending date is less than 370
+  filter(opening_end >= formation_date, opening_end-formation_date <= 370) %>%
+  # Pick the earliest candidate before checking its data completeness.
+  group_by(obs_id) %>% 
+  slice_min(opening_end, n = 1, with_ties = FALSE) %>% 
+  ungroup()
+# Check usable adjacent fiscal years and positive assets.
+outcomes <- first_open %>% 
+  filter(opening_ok, next_ok, opening_at > 0, next_at > 0,
+    next_year == opening_year + 1,
+    earnings_end - opening_end >= 300,
+    earnings_end - opening_end <= 430) %>%
+  mutate(avg_assets = (opening_at + next_at) / 2,
+         d_act = next_act - opening_act,
+         d_che = next_che - opening_che,
+         d_lct = next_lct - opening_lct,
+         d_dlc = next_dlc - opening_dlc,
+         d_txp = next_txp - opening_txp,
+         signed_accrual = 100 * ((d_act - d_che) - (d_lct - d_dlc - d_txp) - next_dp) / avg_assets,
+         accrual = abs(signed_accrual),
+         accrual_no_xidoc = 100 * abs(next_ib - next_cfo) / opening_at) %>%
+  # Keep dates and measurements 
+  select(obs_id, opening_end, earnings_end, accrual, signed_accrual, accrual_no_xidoc)
+# Keep all boards 
+base_panel <- base_rows %>% 
+  left_join(outcomes, by = "obs_id")
+```
+
+### Trace the sample from ISS to the accounting outcome
+We set up a table called "account flow" to chase how we come up with the sample size from extractig the data to filtering .Also , to shows how many total observations we have for the later regression model for our reference.
+```{r course-accounting-flow, echo=TRUE}
+account_flow <- tibble(
+  # Define the raw-data and governance counts.
+  stage= c("ISS director rows", "Distinct company/date meeting keys",
+      "Usable name rosters", "Tenure fully observed", "Comparable prior roster",
+          # Labels for Compustat matching, industry screening, panel years, and accrual gap outcome
+          "Unique dated ISS-to-Compustat match", "Industry eligible",
+            "Distinct firm/formation years", "Valid full-year accrual gap"),
+  # Count rosters and the availability of each separate governance measure.
+  n= c(nrow(iss_raw),nrow(roster_list), nrow(board_stats) ,sum(!is.na(boards$tenure)),
+      sum(!is.na(boards$turnover)),
+      # Count the matched, screened and outcome
+      nrow(matched_boards), nrow(eligible_firms), nrow(base_panel),
+        sum(!is.na(base_panel$accrual))))
+```
+
+```{r print-flow, echo=TRUE, results='asis'}
+display_rows <- account_flow
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 0,
+             col.names = c("Coverage measure", "Count"))
+account_flow
+```
+\nopagebreak[4]
+
+**Table 1. Coverage from director records to financial observations**
+
+
+## Name Standardization 
+
+We suspect that a director can remain in the same seat even though the data has changed their recorded name (eg. adding space / . etc ). If we do not fix it, continuing directors may be mistakenly treated as leaving. The following table shows to what extent this issue affect the result.
+
+```{r course-turnover-audit, echo=TRUE}
+turnover_audit<- base_panel %>% filter(!is.na(turnover) , !is.na(raw_turnover)) %>%
+  # Express mean annual departures in%
+  summarize(boards = n(), exact_mean = mean(raw_turnover)*100, 
+            corrected_mean = mean(turnover)*100, 
+            .by  = year) %>%
+  arrange(year) 
+```
+
+```{r print-audit, echo=TRUE, results='asis'}
+# we just randomly use to print out years rather than listing all year to approximately show the effect
+display_rows <- turnover_audit %>% 
+  filter(year%in%c(2008, 2009, 2015, 2016, 2017, 2018))
+
+knitr::kable(display_rows, format = "latex", booktabs= TRUE ,digits= 1,
+             col.names= c("Year","Boards" ,"Full name (%)","Checked key (%)"))
+```
+\nopagebreak[4]
+
+**Table 2. Mean departures on identical boards under two name rules**
+
+We use their full names to count seats for each meeting and compare the names of directors across different meetings by removing any spaces, titles, etc, ( only preserving their surnames and first initials). Also, we exclude meetings where standardized names are not unique.
+
+From Table 2, we can notice that on the same board in 2009, the departure rate is 85.9%, but after checking, the rate decreases to only 8.1%. This indicates that the unadjusted name matching will strongly affect the result.
+
+# Linking companies to securities
+
+A board belongs to a company, but an investor earns a return on a particular security. Compustat identifies the company by GVKEY, while CRSP identifies a security by PERMNO. Due to the different codes, we suspect that a wrong security may be linked as the company may change its primary security if we only use GVKEY to link.
+ 
+For each of the 17,247 firm-level observations (table 1), we use the CRSP/Compustat Merged (CCM) to link, while we only accept link types LC or LU and primary-issue indicators P or C.  Each match must be unique in both directions. In addition, if there are any unresolved observations, we still consider them to be available for accounting tests while their stock returns stay missing to prevent sample loss/bias.
+
+
+```{r returns-ccm, echo=TRUE}
+links_valid <- ccm_raw %>% filter(linktype %in% c("LC", "LU"),
+    linkprim %in% c("P", "C")) %>%
+  mutate(ccm_firm = as.integer(gvkey), permno = as.integer(lpermno),
+         link_start = as_date(linkdt), link_end = as_date(linkenddt)) %>%
+  # If the link end date is na or still ongoing, we set as 9999-12-31 so active dates stay eligible.
+  mutate(link_end = case_when(is.na(link_end) ~ as_date("9999-12-31"),
+        TRUE ~ link_end)) %>%
+  # Exclude missing, non-positive or internally inconsistent keys and intervals.
+  filter(!is.na(ccm_firm), ccm_firm > 0, !is.na(permno), permno > 0, !is.na(link_start),
+      link_start <= link_end) %>%
+  # remove duplicate rows before matching 
+  distinct(ccm_firm, permno, link_start, link_end)
+# Keep only obs_id, gvkey, formation_date, which are needed to link an existing board observation.
+signals <- base_panel %>% 
+  select(obs_id, gvkey, formation_date) %>%
+  mutate(ccm_firm = as.integer(gvkey))
+```
+
+### Check the company and security on both sides of each link
+
+```{r returns-link-verify, echo=TRUE}
+candidates <- signals %>%
+  # ensure the firm ID and both date inequalities match.
+  inner_join(links_valid, by = join_by(ccm_firm, formation_date >= link_start,
+        formation_date <= link_end)) %>%
+  # Keep each distinct security for a board observation.
+  distinct(obs_id, formation_date, permno)
+# Count the number of distinct securities
+forward_counts <- candidates %>% count(obs_id, name = "n_securities")
+# reverse check with firm-dates that have exactly one candidate.
+unique_forward <- candidates %>% inner_join(filter(forward_counts, n_securities == 1),
+    by = "obs_id")
+# Check that the security point across CCM history
+reverse_counts <- unique_forward %>%
+ inner_join(links_valid, by = join_by(permno, formation_date >= link_start,
+        formation_date <= link_end)) %>%
+  # Count distinct companies on this date, including companies outside our ISS sample.
+  summarize(n_firms = n_distinct(ccm_firm), .by = obs_id)
+```
+
+```{r returns-link-status, echo=TRUE}
+return_keys <- signals %>% left_join(forward_counts, by = "obs_id") %>%
+  #Left Join a candidate only where exactly one security was foun
+  left_join(select(unique_forward, obs_id, permno), by = "obs_id") %>%
+  # Independent check of issuer uniqueness
+  left_join(reverse_counts, by = "obs_id") %>%
+  mutate(return_link =
+           case_when(is.na(formation_date) ~ "Missing formation date",
+        is.na(n_securities) ~ "No dated eligible link",
+          # Separate situations that one firm -> multiple PERMNOs from reverse ambiguity 
+        #(one PERMNO -> multiple/missing firms)
+           n_securities > 1 ~ "Multiple securities", n_firms != 1 | is.na(n_firms) ~
+             "Multiple or unresolved issuers", TRUE ~ "Unique link"),
+        # Set permno to NA if the link is not unique or cannot match
+         permno = ifelse(return_link == "Unique link", permno, NA_integer_))
+```
+
+```{r return-coverage, echo=TRUE}
+# Count board observations by the outcome of the two-way security link check.
+return_link_counts <- return_keys %>% 
+  count(return_link, name = "Board observations")
+
+```
+
+```{r print-link, echo=TRUE, results='asis'}
+display_rows <- return_link_counts
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 0,
+             col.names = c("CCM link outcome", "Firm-years"))
+```
+\nopagebreak[4]
+
+**Table 3. Security matches at formation**
+The results show that of the total of 17,247 observations, 17,214  have passed both checks. The other 33 have no eligible link on their formation date. None has competing links after the date and primary-issue restrictions, therefore,  successful match (around 99.8%)security can be tracked forward as they are unique. 
+
+##Stock Return Measurement
+We measure stock performance by comparing the stock price with the market over 3 months, 6-months and 12-months using 2 returns measures. 
+1.Compounded Raw Returns (raw3, raw6, raw12): The direct returns earned from the company  
+2.Market-Adjusted Excess Returns (excess3, excess6, excess12): The return gain compared to the market price in total 
+
+We expect that a longer horizons,like 12 months may have fewer available sample comparing to 3 month as the are greater chance of missing data.
+
+In addition, we expect a one-month lag in stock price relative to the board formation date to ensure the stock price change is due to board changes. For that, we set horizons (h) starting from 1.
+
+If there is a delisting company, we calculate its returns and assume a 0% return after it is delisted to prevent overstating returns.
+
+### Clean ordinary returns, delisting returns and market months
+
+```{r returns-clean-months, echo=TRUE}
+decimal_return <- function(x) {
+if (is.numeric(x)) { v <- x } #if the returns is already a numerical numbers, than no need change , 
+  #go straight to v, where v is set to be "cleaned up data"
+  else { s <- as.character(x) 
+  #convert non numerical into character 
+  special <- is.na(s) | s %in% c(""
+, ".") # mark any na/ blanks, "." as "special" item 
+v <- as.numeric(ifelse(special, NA_character_, s)) 
+# convert the "special" item into NA
+#and convert other numerical numbers and place in v 
+}
+v
+}
+```
+
+```{r returns-month-keys, echo=TRUE}
+# We multiply the year by 12 and add month
+#so that they become consecutive integer and can compare more easily
+month_number <- function(d) {12 * year(d) + month(d) }
+monthly_input <- crsp_raw %>%
+  select(permno, date, ret, dlret, vwretd) %>%
+  mutate(
+    permno = as.integer(permno), #turn permo as integer
+    month_id = month_number(as_date(date)), #turn date into consecutive number(in the above)
+    regular = decimal_return(ret),#store the cleaned return for (ret) in above to "regular"
+    market = decimal_return(vwretd),#store (vwetd) to "market"
+    payout = decimal_return(dlret)#store (dlret) to "payout"
+  )
+```
+
+```{r returns-check, echo=TRUE}
+market_months <- monthly_input %>% filter(!is.na(market)) %>% 
+  distinct(month_id, market) 
+#filter out NA returns, keep only unique market id & return
+
+market_months %>% 
+  count(month_id) %>%
+  filter(n > 1) #check if any market id appears more than 1 time, if result shows >1 , that means yes
+
+stock_months <- monthly_input %>%
+  distinct(permno, month_id, date, regular, payout)
+
+# Check if any (permno, month_id) pair appears more than one time in stock_months.
+stock_months %>%
+  count(permno, month_id) %>%
+  filter(n > 1)#check if any market id and permno appears more than 1 time, if result shows >1 
+#that means yes
+```
+As the result shows 0 row, we ensure that there is no duplication. 
+
+### Build the forward windows and compound the returns
+After cleaning the data, we will inspect any delisted companies and compounded returns and compare the comapny's raw return with market against 3/6/12 month horizon and than put them back into base_panel to observe.
+
+```{r returns-single-month, echo=TRUE}
+stock_months <- stock_months %>% 
+ mutate(
+    stock = case_when(
+      !is.na(regular) & !is.na(payout) ~ (1 + regular) * (1 + payout) - 1,
+      #if both regular and payout is not NA, than calculate the stock
+      !is.na(payout) ~ payout, 
+      #if regular is NA, stock=payout
+      TRUE ~ regular 
+      #if payout NA, return to regular 
+    )
+  )
+```
+
+```{r returns-windows for delisiting company, echo=TRUE}
+windows <- tidyr::crossing(obs_id = return_keys$obs_id, h = 1:12) %>%
+  left_join(select(return_keys, obs_id, formation_date, permno), by = "obs_id") %>%
+  mutate(month_id = month_number(formation_date) + h) %>%
+  left_join(select(stock_months, permno, month_id, regular, payout, stock),
+            by = c("permno", "month_id")) %>%
+  left_join(market_months, by = "month_id") %>%
+  mutate(terminal_month = min(ifelse(!is.na(payout), h, 13)), .by = obs_id) %>%
+  mutate(stock = ifelse(h > terminal_month, 0, stock))
+#for the h<=terminal month meanings that there are still returns
+#keep to exact stock returns
+
+```
+
+```{r returns-gain own and compare to market, echo=TRUE}
+holding_gain <- function(r, h, months) {
+100 * (prod(1 + r[h <= months]) - 1)
+} 
+#keep only the returns for h<=month, and compound the returns and turn to a % 
+holding_results <- windows %>% 
+  summarize(
+    raw3 = holding_gain(stock, h, 3), 
+    #we put the 3-month compounded raw returns in raw3
+    mkt3 = holding_gain(market, h, 3),#3-month market returns in mkt3
+    raw6 = holding_gain(stock, h, 6),
+    mkt6 = holding_gain(market, h, 6),
+    raw12 = holding_gain(stock, h, 12),
+    mkt12 = holding_gain(market, h, 12),
+    missing_stock12 =
+      sum(is.na(stock)),
+    #calculate how many stock returns is NA
+    missing_market12 = sum(is.na(market)),
+    #calculate how many market returns is na
+    known_delist12 = min(terminal_month) <= 12, payout_only12 = 
+      # inspect the delisting company
+      sum(h == terminal_month & !is.na(payout) & is.na(regular)) > 0,
+    # if any delisting company has payout but no regular returns, than true. 
+# see how many monthly return are missing 
+    .by = obs_id) %>% 
+  #show into one column per observation
+  mutate(excess3 = raw3 - mkt3, excess6 = raw6 - mkt6, excess12 = raw12 - mkt12) 
+#calculate market-adjusted excess returns 
+```
+
+### Join the returns back 
+```{r returns-join, echo=TRUE}
+panel <- base_panel %>%
+  left_join(select(return_keys, obs_id,
+                   return_link),
+    by = "obs_id") %>%
+  left_join(holding_results, by = "obs_id")
+```
+
+```{r return-horizon-check-completenss , echo=TRUE}
+return_coverage <- tibble(Months = c(3, 6, 12),
+Stock = c(sum(!is.na(panel$raw3)), sum(!is.na(panel$raw6)), sum(!is.na(panel$raw12))),
+#we check if there is any na raw stock returns across the 3 horizons 
+#count the non-na number to see if it affect our sample size 
+  Market = c(sum(!is.na(panel$mkt3)), sum(!is.na(panel$mkt6)), sum(!is.na(panel$mkt12))),
+#we check if there is any na market returns
+  Both = c(sum(!is.na(panel$excess3)), sum(!is.na(panel$excess6)),
+      sum(!is.na(panel$excess12))))
+#we check if there is any na in both returns 
+
+```
+
+```{r print, echo=TRUE, results='asis'}
+display_rows <- return_coverage
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 0,
+             col.names = c("Months", "Stock", "Market", "Both"))
+```
+\nopagebreak[4]
+
+**Table 4. Available sample size for returns before any regression model exclusion**
+
+This tables show that our assumption on "longer horizon, fewer available samples" are correct. For exmaple, if we want to inspect a 12 horizons, if the formation dates start on August 2024, where our samples collection ends in December 2024, the information for 2025 cannot be inspected. This helps to support our setup for H3, which suggests that there maybe fewer usable sample for longer horizon, affecting the regression model we built in the later section of H3. We should also consider this effect rather than directly assuming that is due to change in board structure and accruals. 
+
+### Winsorise each realised outcome and form the board groups
+As mentioned in section2.2, we winsorized data at the 1st and 99th percentiles to prevent extreme data from affecting the results.
+
+Noticing that the We multiply both turnover and entry rate by 10 so that every 1 step up in our number means a 10% change instead a decimal(d), making the numbers easier to read and compare.
+
+We group them in 3 categories: <5, 5 to <10, and >=10 years to distinguish shorter tenure, medium tenure, and longer tenure, while centering continuous tenure at 8 years as a reference benchmark.
+
+We also set the turnover rate in 3 categories: 0%, 0-20%,>20%. 0% represent no directors leaving the board and we set at 20% because if higher than 20% , means the board is facing higher turnover rate.
+
+We just set the % randomly in our thought, we will check if our assumptions stands.
+```{r winsorise, echo=TRUE}
+return_names <- c("raw3", "raw6", "raw12", "excess3", "excess6", "excess12")
+cap_names <- c("accrual", "accrual_no_xidoc", return_names) 
+#combined accruals, and accrual_no_xidoc with all the returns type(returns_names)
+cap_tails <- function(x) {
+  limits <- quantile(x, probs = c(0.01, 0.99), na.rm = TRUE) 
+  # ignore any missing and claulate the 1st and 99th percetile
+  ifelse(x < limits[1], limits[1], ifelse(x > limits[2], limits[2], x))
+  #limit 1 =1st percentile, if it is samller than limit 1, change to limit 1
+  # greater than 99 percentile, change to 99
+}
+
+prepare_units <- function(d) {d %>% mutate(turn10 = 10 * turnover,
+                                           entry10 = 10 * entry_rate,#multiply both rate by 10
+               tenure_c = tenure - 8, #setting 8 years as a benchmark 
+               turn_c = turn10 - 1, #we -1 so that a 0 is represennting 10% turnover rate
+               tenure_band = cut(tenure,
+                  c(-Inf, 5, 10, Inf), 
+                  right = FALSE,
+                  labels = c("Under 5", "5 to <10", "10 or more")),# Group them in 3 categories
+               exit_band =
+              factor(case_when(is.na(turnover) ~ NA_character_, # if turnover rate is na than keep na 
+                               turnover == 0 ~ "None",#if turnover rate is 0 , than shows "none" in turnover
+                               turnover <= 0.20 ~ "Up to 20%", TRUE ~ "Over 20%"), #group to <=20
+                     levels = c("None", "Up to 20%", "Over 20%")))# group to over 20%
+}
+
+original_panel <- prepare_units(panel)
+analysis_panel <- original_panel %>%
+  mutate(across(all_of(cap_names), cap_tails))
+```
+
+### Summary table
+We first inspect how our sample looks like and set a baseline ( to distinguish whether the effect is large/small after building the regression model) before going into our research questions in finding about the relationships behind. 
+```{r model-summary, echo=TRUE}
+summary_long <- analysis_panel %>% select(tenure, turnover, board_size, accrual, size,leverage, roa,raw3, 
+                                          raw6, raw12, excess3, excess6, excess12) %>% 
+  # we select all the variables from analysis panel
+  pivot_longer(cols= everything(), names_to = "measure", values_to ="value")
+summary_table<- summary_long %>% filter(!is.na(value)) %>% 
+  #filter out na value #ensure it will not affect the further calculation 
+  group_by(measure) %>%
+  summarize(N = n(),
+            Mean= mean(value), 
+            SD=sd(value),
+            P25=quantile(value, 0.25), 
+            Median=  median(value),
+            P75  =quantile(value, 0.75),
+            Minimum= min(value), 
+            Maximum= max(value)) %>%
+              ungroup()
+           
+```
+
+```{r print-summary, echo=TRUE, results='asis'}
+display_rows <- summary_table %>% 
+  select(measure, N, Mean,SD ,P25,  Median, P75) %>%
+  arrange(measure)
+knitr::kable(display_rows ,format = "latex", booktabs = TRUE, digits= 2,
+             col.names =c("Measure", "N", "Mean", "SD","P25" ,"Median","P75"))
+```
+\nopagebreak[4]
+
+**Table 5. Descriptive statistics for variables**
+
+From the table, the median tenure period is 8.22, along with mean=8.73, prove that it is correct to set 8 years as the benchmark we did for the r-code in the upper section. While a 0% turnover rate in median is observed, the average turnover rate shows a 8%. This suggest that the directors departure in most company is not common, suggesting a higher tendency for long-lasting directors.
+
+The median absolute accrual gap is 4.02% . The median 12-month raw stock return is 9.31%, while the median market-adjusted return is -1.32%. This suggest the most company is generating positive returns, yet, still fall behind the market. As the sd is 36.16 for 12-month, with P25-P75 span is -20.12 to 19.48. It may suggest that the company returns fluctuate high among the year. Therefore, In RQ3, we can know if a % means great effect. For exmaple, if only 2 %, it actually means so small (nearly no) effect. 
+
+# Control variables
+We form a linear equations with controlled variables. As we expect that there many As there are many other factors contributing to accruals and future stock returns other than board tenure and turnover, we include controls in our regressions model, using a liner regression line to represent it. 
+
+Let $T$ be mean tenure and let $D=10\times\mathrm{Turnover}$. For H1 and H2 the conditional association is estimated using
+
+$$Y_{iy}=\alpha+\beta_T T_{iy}+\beta_D D_{iy}+\delta'X_{iy}+\gamma_y+\epsilon_{iy}.$$
+
+The controls $X$ are log total assets, debt divided by total assets, income before extraordinary items divided by total assets, and board size. Debt is the sum of current and long-term debt. Growth, industry and earlier governance choices can affect the same outcomes. The controls account for some differences in scale, financing and profitability. Year indicators $\gamma_y$ allow a separate intercept for each formation year.
+
+For H3 ,we use $T-8$, $D-1$ for the regression as the starting point.That means that $\beta_T$ is the tenure slope at 10% turnover as we have calculate an average of ~8 % turnover rate at section3 (Table5) .We think is is more easy to track by rounding to 10, so we set on 10. Centering tenure at 8 years makes the departure main effect easy to read at an 8-year average tenure, and recentring doesn't change fitted values.
+
+### Fit the year effects and compute firm-clustered uncertainty
+
+```{r model-functions, echo=TRUE}
+# Specify the control variables once so every return horizon uses the same model.
+control_terms <- c("size", "leverage", "roa", "board_size", "factor(year)")
+
+# Build and check a model, retaining an explanation if the inputs cannot identify its coefficients.
+#supplies an empty set of optional controls.
+fit_board <- function(d, outcome, predictors, focal) {
+  f <- reformulate(c(predictors, control_terms), response = outcome)
+  fields <- c(all.vars(f), "gvkey")
+  z <- d %>% select(all_of(fields)) %>% drop_na()
+  
+  fit <- lm(f, data = z)
+  V_clustered <- sandwich::vcovCL(fit, cluster = z$gvkey, type = "HC1", cadjust = TRUE)
+  
+  list(model = fit, V = V_clustered, n_obs = nrow(z),
+       n_firms = n_distinct(z$gvkey), focal = focal, status = "Estimated")
+}
+```
+
+```{r model-inference, echo=TRUE}
+contrast_row <- function(obj, label, terms, weights) {
+  if (is.null(obj$model) || is.null(obj$V)) {
+    return(tibble(term = label, estimate = NA_real_, lower = NA_real_,
+                  upper = NA_real_, p_value = NA_real_, n_obs = obj$n_obs,
+                  n_firms = obj$n_firms, status = obj$status))
+  }
+  
+  # Calculate the slope/contrast directly from model coefficients
+  est <- sum(coef(obj$model)[terms] * weights)
+  
+  # Use car::linearHypothesis to get the clustered F-statistic (t^2) and p-value
+  L <- rep(0, length(coef(obj$model)))
+  names(L) <- names(coef(obj$model))
+  L[terms] <- weights
+  
+  lh <- car::linearHypothesis(obj$model, L, vcov. = obj$V, test = "F")
+  se <- abs(est) / sqrt(lh$F[2])
+  
+  df   <- obj$n_firms - 1
+  crit <- qt(0.975, df = df)
+  
+  tibble(term = label, estimate = est, lower = est - crit * se,
+         upper = est + crit * se, p_value = 2 * pt(-abs(est / se), df = df),
+         n_obs = obj$n_obs, n_firms = obj$n_firms, status = obj$status)
+}
+
+extract_board <- function(obj, id) {
+  rows <- tibble() #begin with no terms.
+#calculates a coefficient or linear contrast and its interval.
+  #Extract each coefficient in its natural unit.
+  for (term in obj$focal) rows <- bind_rows(rows, contrast_row(obj, term, term, 1))
+  rows %>% mutate(model = id) #label the outcome and model specification.
+}
+```
+
+##4.Empirical findings
+   
+## H1 regression
+
+```{r worked-10, echo=TRUE}
+#estimate the earnings-gap model with formation-year effects.
+h1_check <- lm(accrual ~ tenure + turn10 + size + leverage +
+                 roa + board_size + factor(year),
+               data = analysis_panel)
+#select the two governance slopes for comparison with Table 6.
+coef(h1_check)[c("tenure", "turn10")]
+```
+
+# H1. Longer-serving boards and the earnings–cash-flow gap
+
+Across all 12,500 firm-years from 1,495 firms, one additional year of average director tenure was associated with a 0.024 percentage-point smaller absolute total accrual gap relative to average total assets (p=0.094). However, the 95% confidence interval runs from −0.052 to 0.004 percentage points, meaning it crosses zero and is not statistically significant at the 5% level. For two otherwise comparable firms with USD1 billion in average total assets, a three-year difference in mean tenure corresponds to about USD0.72 million in the size of the accrual gap (3 × 0.024% × 1billion 3 × 0.024% × 1billion). This calculation shows the accounting scale of the point estimate, although it does not represent a cash saving.
+```{r fit-h1, echo=TRUE}
+#use the same data treatment and explanatory variables for all primary additive regressions.
+# Track one extra year or ten extra percentage points of exits.
+main_terms <- c("tenure", "turn10")
+fits <- list() # Reserve a named slot for each regression.
+
+#fits one specification with its complete-case sample.
+#estimate H1 for the earnings gap.
+fits$h1 <- fit_board(analysis_panel, "accrual", main_terms, main_terms)
+#collect the H1 fit for the accounting table.
+#reports the fitted slopes
+model_results <- extract_board(fits$h1, "h1")
+```
+
+```{r print-h1table, echo=TRUE, results='asis'}
+# Select the coefficients belonging to this hypothesis.
+display_rows <- model_results %>% 
+  filter(model %in% c("h1")) %>%
+  mutate(outcome_name = case_when(model == "h1" ~ "Accrual gap", TRUE ~ model),
+         term_name = case_when(term == "tenure" ~ "Tenure", term == "turn10" ~ "Exits",
+             TRUE ~ term),
+         #it formats small probabilities without rounding them to zero.
+         prob = ifelse(p_value < 0.001, "<0.001", sprintf("%.3f", p_value))) %>%
+  #keeping units and model counts beside the estimates.
+  select(outcome_name, term_name, estimate, lower, upper, prob, n_obs)
+#typeset the selected rows and columns in a print-friendly table.
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 3,
+             col.names = c("Outcome", "Term", "Estimate", "95% lower", "95% upper", "P",
+                 "N"))
+```
+\nopagebreak[4]
+
+**Table 6. Adjusted associations with the absolute accrual gap**
+
+```{r h1-graphics, echo=TRUE, fig.show='hold', fig.align='default', out.width='32%', fig.width=4.3, fig.height=3.8}
+#uses only observed outcomes in each panel; different panels can include different
+#firm-years.
+#start with available earnings outcomes.
+h1_data <- analysis_panel %>% filter(!is.na(accrual))
+#plot individual observations.
+ggplot(h1_data %>% filter(!is.na(tenure)), aes(tenure, accrual)) +
+  #show the unadjusted trend.
+  geom_point(alpha = 0.15, size = 0.8) + geom_smooth(method = "lm", formula = y ~ x,
+      se = FALSE) +
+  #label both axes.
+  labs(title = "A  Tenure", x = "Mean tenure (years)", y = "Absolute accruals (%)") +
+    theme_bw()
+#splits departures into interpretable bands.
+ggplot(h1_data %>% filter(!is.na(exit_band)), aes(exit_band, accrual)) +
+  #compare medians and spread.
+  geom_boxplot(outlier.alpha = 0.15) + labs(title = "B  Departures", x = "Departure rate",
+      y = "Absolute accruals (%)") + theme_bw()
+
+h1_year <- h1_data %>% group_by(year) %>% summarize(mid = median(accrual),
+    low = quantile(accrual, 0.25),
+  #calculate the central half of the distribution in each year.
+  high = quantile(accrual, 0.75))%>%
+  ungroup()
+
+#draw the quartiles.
+ggplot(h1_year, aes(year, mid)) + geom_errorbar(aes(ymin = low, ymax = high),
+    width = 0.2) + #mark the median.
+  geom_point() + labs(title = "C  Calendar variation", x = "Formation year",
+      y = "Absolute accruals (%)") + theme_bw()
+```
+
+\nopagebreak[4]
+
+**Figure 1. Governance characteristics and the absolute accrual gap**
+
+*A shows the unadjusted linear trend. Boxes in B cover the middle half of observations. In C, points mark annual medians and bars span the 25th to 75th percentiles.*
+
+This figure shows that there is considerable variation among different boards with similar tenure. The accrual gaps also vary by formation year, which helps explain why we include year fixed effects. A ten-percentage-point increase in departures was associated with a 0.037 percentage-point larger accrual gap (p=0.306), with a 95% confidence interval from −0.033 to 0.106 that also spans zero. Looking at the joint test of whether both governance slopes equal zero together gives p=0.1113 (F=2.199 with 2 and 1,494 degrees of freedom), so we cannot reject the null hypothesis that both slopes are zero at the 5% level. Overall, while the point estimate for tenure remains negative, the evidence under the balance-sheet accrual measure is weaker than under the cash-flow proxy.
+
+# H2. Departures and subsequent stock returns
+
+The primary outcome is the stock’s 12-month buy-and-hold return less the value-weighted market return over the same months. Across all of the 14,115 firm-years from all the 1,624 firms, a ten-percentage point rise in departures was associated with 0.713 percent higher subsequent excess return (95% interval 0.065 to 1.360), where both 3-month and 6-month departure intervals include zero, i.e. the 95% interval spans from negative to positive. On a previous roster of ten, that increment is corresponding to one additional director leaving. One more year of mean tenure was associated with 0.150 points higher excess return. Its interval includes zero (\ensuremath{-}0.010 to 0.310). The joint test of tenure and departures gives value of $p=0.037$.
+
+```{r fit-h2, echo=TRUE}
+#fits one specification with its complete-case sample.
+#run H2 across all six outcomes.
+for (y in return_names) fits[[y]] <- fit_board(analysis_panel, y, main_terms, main_terms)
+
+#add the two governance coefficients for each return outcome in horizon order.
+#applies the same interval calculation to each fit.
+for (id in return_names) model_results <- bind_rows(model_results,
+    extract_board(fits[[id]], id))
+```
+
+```{r print-h2table, echo=TRUE, results='asis'}
+#select the coefficients belonging to this hypothesis.
+display_rows <- model_results %>% filter(model %in%
+    c("raw3", "raw6", "raw12", "excess3", "excess6", "excess12")) %>%
+  #giving the statistical terms short names for the published table.
+  mutate(outcome_name = case_when(model == "raw3" ~ "Raw 3m",
+        model == "excess3" ~ "Excess 3m", model == "raw6" ~ "Raw 6m",
+        model == "excess6" ~ "Excess 6m", model == "raw12" ~ "Raw 12m",
+        model == "excess12" ~ "Excess 12m", TRUE ~ model),
+         term_name = case_when(term == "tenure" ~ "Tenure", term == "turn10" ~ "Exits",
+             TRUE ~ term),
+         #formats small probabilities without rounding them to zero.
+         prob = ifelse(p_value < 0.001, "<0.001", sprintf("%.3f", p_value))) %>%
+  # Keep units and model counts beside the estimates.
+  select(outcome_name, term_name, estimate, lower, upper, prob, n_obs)
+
+# Typeset the selected rows and columns in a print-friendly table.
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 3,
+             col.names = c("Outcome", "Term", "Estimate", "95% lower", "95% upper", "P",
+                 "N"))
+```
+\nopagebreak[4]
+
+**Table 7. Raw and market-adjusted return slopes by horizon**
+
+```{r h2-graphics, echo=TRUE, fig.show='hold', fig.align='default', out.width='32%', fig.width=4.3, fig.height=3.8}
+#showing descriptive median outcomes beside the adjusted slopes, retaining an explicit zero benchmark.
+r_ten <- analysis_panel %>% filter(!is.na(raw12), !is.na(tenure_band)) %>%
+  group_by(tenure_band) %>%
+  #summarise raw returns within each tenure group.
+  summarize(mid = median(raw12)) %>%
+  ungroup()
+
+ggplot(r_ten, aes(tenure_band, mid)) + geom_col() + geom_hline(yintercept = 0) +
+  labs(title = "A  Raw returns", x = "Mean tenure (years)", y = "12-month return (%)") +
+    theme_bw()
+
+r_exit <- analysis_panel %>% 
+  filter(!is.na(excess12), !is.na(exit_band)) %>%
+  group_by(exit_band) %>%
+  #summarise excess returns by departure group.
+  summarize(mid = median(excess12)) %>%
+  ungroup()
+
+ggplot(r_exit, aes(exit_band, mid)) + geom_col() + geom_hline(yintercept = 0) +
+  #distinguish excess from raw returns.
+  labs(title = "B  Excess returns", x = "Departure rate", y = "12-month excess (pp)") +
+    theme_bw()
+
+r_slopes <- model_results %>% 
+  filter(term == "tenure",
+    model %in% c("excess3", "excess6", "excess12")) %>%
+  #in time order.
+  mutate(horizon = factor(model, levels = c("excess3", "excess6", "excess12"),
+        labels = c("3", "6", "12")))
+
+#mark the estimated slopes.
+ggplot(r_slopes, aes(horizon, estimate)) + geom_hline(yintercept = 0) +
+  geom_point(na.rm = TRUE) +
+  #show cluster uncertainty when estimable.
+  geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.15, na.rm = TRUE) +
+  #give the effect's units.
+  labs(title = "C  Adjusted slopes", x = "Forward months", y = "pp per year of tenure") +
+    theme_bw()
+```
+
+\nopagebreak[4]
+
+**Figure 2. Descriptive returns and adjusted tenure slopes**
+
+
+*A and B show group medians. C shows the adjusted change in excess return per additional year of tenure, with 95% firm-clustered confidence intervals.*
+
+Median of the 12-month raw returns rose from 7.24% for boards averaging under five years to 10.16% for those who stay for at least ten years. These descriptive groups can be different in the industry, risk and also market exposure. The six-month excess-return slope for tenure is positive ($p=0.024$), while the 3 and 12-month intervals include zero. The horizons share months and firms, so the six-month result supplies limited independent evidence. The departure estimates are positive at all three horizons, with an interval excluding zero only at 12 months.
+
+# H3. Does refreshment change the value of tenure?
+
+If new directors strengthen the scrutiny exercised by experienced colleagues, the association between tenure and reporting quality could vary with different departures. The interaction tests that proposition directly. Across 12,500 firm-years (1,495 firms), a ten-percentage-point rise in departures changed the estimated earnings-gap slope by −0.017 percentage points per year of tenure (95% interval −0.034 to −0.001 percentage points, p = 0.043). Because the interval lies below 0, (H1,3) is supported, suggesting a more negative tenure slope when turnover is higher.. On the other hand, for 12-month excess returns across 14,115 firm-years (1,624 firms),the interaction estimate is -0.036 percentage points (95% interval -0.199 to 0.126, p= 0.660), as it passed through zero,suggesting there is no significant interaction between centered tenure and turnover intensity for 12-month excess returns.
+
+```{r fit-h3, echo=TRUE}
+#include both component variables whenever an interaction is estimated.
+#record both conditional main effects and their interaction.
+h3_terms <- c("tenure_c", "turn_c", "tenure_c:turn_c")
+
+#fits one specification with its complete-case sample.
+#Test H3 for accounting.
+fits$h3_acc <- fit_board(analysis_panel, "accrual", "tenure_c * turn_c", h3_terms)
+
+#fits one specification with its complete-case sample.
+#Test H3 for long-horizon returns.
+fits$h3_ret <- fit_board(analysis_panel, "excess12", "tenure_c * turn_c", h3_terms)
+
+#Add the tenure effect, departure effect and interaction for each H3 outcome.
+#collects the three terms from each interaction model.
+for (id in c("h3_acc", "h3_ret")) model_results <-
+  bind_rows(model_results, extract_board(fits[[id]], id))
+
+```
+
+```{r print-h3table, echo=TRUE, results='asis'}
+#Select the coefficients belonging to this hypothesis.
+display_rows <- model_results %>% 
+  filter(model %in% c("h3_acc", "h3_ret")) %>%
+  #Give the statistical terms short names for the published table.
+  mutate(outcome_name = case_when(model == "h3_acc" ~ "Accrual gap",
+        model == "h3_ret" ~ "Excess 12m", TRUE ~ model),
+         term_name = case_when(term == "tenure_c" ~ "Tenure", term == "turn_c" ~ "Exits",
+             term == "tenure_c:turn_c" ~ "Interaction", TRUE ~ term),
+         #formatting small probabilities without rounding them to zero.
+         prob = ifelse(p_value < 0.001, "<0.001", sprintf("%.3f", p_value))) %>%
+  #Keep units and model counts beside the estimates.
+  select(outcome_name, term_name, estimate, lower, upper, prob, n_obs)
+#Typeset the selected rows and columns in a print-friendly table.
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 3,
+             col.names = c("Outcome", "Term", "Estimate", "95% lower", "95% upper", "P","N"))
+```
+
+\nopagebreak[4]
+
+**Table 8. Main effects and interaction in the centred models**
+
+
+```{r h3-graphics, echo=TRUE, fig.show='hold', fig.align='default', out.width='32%', fig.width=4.3, fig.height=3.8}
+#Evaluate the fitted tenure slope at observed quartiles of departures among the firms
+#used for each model.
+conditional_slopes <- function(obj) {
+  #gives an empty table valid numeric columns.
+  slope_rows <- tibble(rate = numeric(), estimate = numeric(), lower = numeric(),
+      upper = numeric())
+  if (is.null(obj$model)) return(slope_rows)
+  # Use the observed quartiles, repeated rates appear once.
+  rates <- unique(quantile(obj$model$model$turn_c + 1, c(0.25, 0.50, 0.75)))
+  for (v in rates) { # Each v is the departure rate divided by ten percentage points.
+    #accounting for covariance of both coefficients.
+    piece <- contrast_row(obj, "slope", c("tenure_c", "tenure_c:turn_c"), c(1, v - 1))
+    #Convert to departures in percent for the x-axis.
+    slope_rows <- bind_rows(slope_rows, piece %>% mutate(rate = 10 * v))
+  }
+  slope_rows #Return the model-specific conditional effects.
+}
+#Use the same chart for both outcomes while retaining each outcome's units.
+slope_chart <- function(d, title) {
+  # Plot conditional slopes at observed rates.
+  ggplot(d, aes(rate, estimate)) + geom_hline(yintercept = 0) + geom_point(na.rm = TRUE) +
+    #Add their 95% intervals.
+    geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.5, na.rm = TRUE) +
+    #Keep slopes comparable within each plot.
+    labs(title = title, x = "Departure rate (%)", y = "pp per year of tenure") +
+      theme_bw()
+}
+
+#Evaluate the accounting interaction.
+slope_chart(conditional_slopes(fits$h3_acc), "A  Earnings gap")
+#Evaluate the stock-return interaction.
+slope_chart(conditional_slopes(fits$h3_ret), "B  Excess returns")
+#Count all complete governance pairs.
+cells <- analysis_panel %>% 
+  filter(!is.na(tenure_band), 
+         !is.na(exit_band)) %>%
+  count(tenure_band, exit_band)
+#Print observed cell counts; absent combinations have zero pairs.
+ggplot(cells, aes(tenure_band, exit_band, label = n)) + geom_text() +
+  labs(title = "C  Observed support", x = "Tenure group (years)", y = "Departure rate") +
+    theme_bw()
+```
+
+\nopagebreak[4]
+
+**Figure 3. Conditional tenure slopes and the number of observations in each cell**
+
+
+*A and B show the change in each outcome per additional year of tenure at observed departure rates. Bars are 95% firm-clustered intervals. C counts firm-years.*
+
+The accounting results showa how director departures change the tenure slope. When there are zero departures, the tenure slope is −0.013 percentage points (p = 0.405) and crossses zero. At a 12.5% departure rate, the slope becomes steeper at −0.034 percentage points (95% interval −0.064 to −0.005, p = 0.024), which is statistically significant. Only two points appear on the x-axis because both the 25th percentile and median departure rates are 0%. Panel C also shows that very few boards have both long average tenure (10+ years) and high departures (over 20%), making estimates for that group a little bit less precise.
+
+# What do the joint tests indicate
+
+Tenure changes as directors age. Board refreshment can change the same average abruptly. A joint test recognises this connection by using the estimated covariance between the two slopes. For each of the primary outcome, it tests two restrictions at once, $\beta_T=0$ and $\beta_D=0$.
+
+```{r model-joint-tests, echo=TRUE}
+joint_board <- function(obj, label) {
+  if (is.null(obj$V) || obj$n_firms <= 2) {
+    return(tibble(model = label, F = NA_real_, df1 = 2, df2 = obj$n_firms - 1,
+                  p_value = NA_real_, n_obs = obj$n_obs, n_firms = obj$n_firms,
+                  status = "Insufficient model or covariance"))
+  }
+  # Standard Wald F-test using car::linearHypothesis
+  lh <- car::linearHypothesis(obj$model, main_terms, vcov. = obj$V, test = "F")
+  tibble(model = label, F = lh$F[2], df1 = 2, df2 = obj$n_firms - 1,
+         p_value = lh$`Pr(>F)`[2], n_obs = obj$n_obs, n_firms = obj$n_firms,
+         status = "Estimated")
+}
+
+joint_tests <- bind_rows(joint_board(fits$h1, "H1 accrual"),
+    joint_board(fits$excess12, "H2 excess12"))
+```
+
+```{r print-joint, echo=TRUE, results='asis'}
+#Select the two primary joint tests and display small probabilities.
+display_rows <- joint_tests %>%
+  mutate(prob = ifelse(p_value < 0.001, "<0.001", sprintf("%.4f", p_value))) %>%
+  select(model, F, df1, df2, prob, n_obs, n_firms)
+
+#Typeset the selected rows and columns in a print-friendly table.
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 3,
+             col.names = c("Primary outcome", "F", "df1", "df2", "P", "Firm-years",
+                 "Firms"))
+```
+
+\nopagebreak[4]
+
+**Table 9. Joint test of tenure and departures**
+
+
+For absolute accruals, the F-statistic is 2.199 (with 2 and 1,494 degrees of freedom), giving a p-value of p=0.1113. Looking at the individual confidence intervals confirms why the joint test does not reject the null at the 5% level. Longer director tenure has a negative point estimate (−0.024 percentage points, p=0.094), while director departures have a small positive point estimate (+0.037 percentage points, p=0.306), and both 95% confidence intervals cross zero.
+
+For 12-month excess returns, the joint F-test gives a p-value of $p=0.0365$. When we look at the individual confidence intervals, the effect is much clearer for director departures than for average director tenure. This difference is important if a company's board is thinking about setting term limits. Even if director departures are linked to higher future returns, it does not automatically mean that forcing current directors to leave early will create the same stock return boost.
+
+Our return benchmark also has two main limitations. First, the regression slope on market-adjusted returns only shows an average link with past outperformance, so higher returns could simply be a reward for extra risk that our market benchmark misses.
+
+# Sensitivity to extremes, appointments and the accounting proxy
+
+When we switch to the balance-sheet accrual measure, the tenure result is more sensitive across specifications. Restoring uncapped outcomes give a tenure slope of −0.027 percentage points per year (95% interval −0.056 to 0.003), which crosses zero. On the paired sample, using the cash-flow accrual proxy (IB - OANCF) gives a stronger negative tenure slope of −0.090 percentage points (95% interval −0.129 to −0.050), which stays below zero, while the balance-sheet proxy on the same observations is −0.024 percentage points (−0.052 to 0.004). Adding a squared tenure term is not statistically significant (p=0.112), showing no clear curved relationship.
+
+```{r model-checks, echo=TRUE}
+# Retain a small sensitivity table for the two primary outcomes.
+sensitivity_results <- tibble() 
+
+# Repeat the same alternatives for accounting and returns.
+for (y in c("accrual", "excess12")) {
+#fits one specification with its complete-case sample.
+  uncap <- fit_board(original_panel, y, main_terms, main_terms)
+#fits one specification with its complete-case sample.
+  # Substitute arrivals for departures.
+  entry <- fit_board(analysis_panel, y, c("tenure", "entry10"), c("tenure", "entry10"))
+#fits one specification with its complete-case sample.
+  curve <- fit_board(analysis_panel, y, c("tenure_c", "I(tenure_c^2)", "turn10"),
+                  # Compare the local slope at eight years with curvature.
+                  c("tenure_c", "I(tenure_c^2)"))
+#collects the fitted governance slopes.
+  checks <- bind_rows(extract_board(uncap, "Original values"),
+      extract_board(entry, "Arrivals"),
+#collects the fitted governance slopes.
+                  #Give each alternative a readable name.
+                  extract_board(curve, "Quadratic"))
+  #Add the dependent variable.
+  sensitivity_results <- bind_rows(sensitivity_results, checks %>% mutate(outcome = y))
+}
+# Use the same observations for both accounting definitions so differences reflect the
+# choice of proxy.
+# Match availability first.
+paired_acc <- analysis_panel %>% 
+  filter(!is.na(accrual), !is.na(accrual_no_xidoc))
+# Compare both definitions on that common panel.
+for (y in c("accrual", "accrual_no_xidoc")) {
+#fits one specification with its complete-case sample.
+#Run the original H1 specification unchanged.
+  proxy_fit <- fit_board(paired_acc, y, main_terms, main_terms)
+#collects the fitted slopes.
+  sensitivity_results <- bind_rows(sensitivity_results,
+      extract_board(proxy_fit, "Paired proxy") %>% mutate(outcome = y))
+}
+```
+
+```{r print-senstable, echo=TRUE, results='asis'}
+# Select the sensitivity fits, omitting the duplicate base-proxy results already shown in
+# Table 6.
+display_rows <- sensitivity_results %>% 
+  filter(model != "Paired proxy" | outcome == "accrual_no_xidoc" | outcome == "accrual") %>%
+  #Expanding variable names into compact labels for this table.
+  mutate(y = case_when(outcome == "accrual" ~ "Gap", outcome == "excess12" ~ "Excess 12m",
+        TRUE ~ "Alt. gap"),
+         x = case_when(term == "tenure" ~ "Tenure", term == "turn10" ~ "Exits",
+             term == "entry10" ~ "Entrants",
+                  term == "tenure_c" ~ "Centred tenure", TRUE ~ "Tenure squared")) %>%
+  select(y, model, x, estimate, lower, upper) # Put each interval next to the estimate.
+
+#Typeset the selected rows and columns in a print-friendly table.
+knitr::kable(display_rows, format = "latex", booktabs = TRUE, digits = 3,
+             col.names = c("Outcome", "Check", "Term", "Estimate", "95% lower",
+                 "95% upper"))
+```
+
+\nopagebreak[4]
+
+**Table 10. Alternative specifications for the primary outcomes**
+
+For 12-month excess returns, using uncapped data increases the departure slope from 0.713 to 0.993 percentage points, showing that the extreme stockreturns increases the estimated effects. Measuring new director arrivals instead of departures gives a similar positive slope of 0.645 (95% interval 0.007 to 1.284). Finally, addiing a squared tenure term is not statistically significant ($p = 0.112$), so the data do not point to a specific optimal tenure limit,such as a fixed nine- or ten-year long-serving threshold as stated in the introduction. 
+
+# Holding the return sample fixed
+
+For companies that do not have a full 12 months of stock return data, we can still measure a shorter holding period. However, if we use different companies for each window, the 3-month and 12-month regressions would be comparing both different time windows and different groups of firms. To avoid that mix-up, we run all three excess-return models on the exact same 14,115 observations. Next, we drop 298 firm-years where the final month's return came only from a delisting payout instead of a regular trading return. Everything else—the tenure cut-offs, control variables, and year fixed effects—stays the same.
+
+```{r common-window-fits, echo=TRUE}
+#Keep the already-capped panel and require a measured excess return 
+#at each of the three horizons.
+common_window <- analysis_panel %>% 
+  filter(!is.na(excess3), !is.na(excess6),
+    !is.na(excess12))
+
+#Take the delisting sensitivity sample from the same set, removing an entire firm-year at
+#all three horizons.
+window_groups <- list("Common panel" = common_window,
+    "No payout-only" = filter(common_window, !payout_only12))
+
+# Reserve a table to hold both governance coefficients in every comparison.
+extra_results <- tibble()
+# Iterate over the two pre-specified samples.
+for (g in names(window_groups)) {
+  # Estimate the three market-adjusted holding periods for that same sample.
+  for (months in c(3, 6, 12)) {
+    # Form the corresponding outcome name (for instance, excess6).
+    y <- paste0("excess", months)
+    #reuse the original H2 model, controls and firm-cluster
+    # covariance estimator.
+# fits one specification with its complete-case sample.
+    extra_fit <- fit_board(window_groups[[g]], y, main_terms, main_terms)
+    #reuse the original coefficient-specific intervals,
+    #labelling sample and horizon.
+#collects the fitted governance slopes.
+    slopes <- extract_board(extra_fit, y) %>%
+      mutate(Sample = g, Months = months)
+    # Keep each result with its original complete-case count.
+    extra_results <- bind_rows(extra_results, slopes)
+  }
+}
+```
+
+```{r common-window-table, echo=TRUE}
+#display each point estimate together with its own 95%
+#interval, keeping consistent precision.
+extra_table <- extra_results %>% 
+  mutate(cell = sprintf("%.3f [%.3f, %.3f]", estimate, lower, upper)) %>%
+  # Label the two exposures in their original units.
+  mutate(term = ifelse(term == "tenure", "Tenure (+1 year)", "Exits (+10 pp)")) %>%
+  # Keep a single observation count and the two coefficients for each comparison.
+  select(Sample, Months, N = n_obs, term, cell) %>%
+  # Put the tenure and exit effects on the same line for direct comparison.
+  pivot_wider(id_cols = c(Sample, Months, N), names_from = term, values_from = cell)
+# Present changes in market-adjusted returns in percentage points.
+```
+
+```{r print-extra, echo=TRUE, results='asis'}
+#Show each coefficient with the 95% firm-clustered interval.
+display_rows<- extra_table
+
+knitr::kable(display_rows,format = "latex", booktabs = TRUE, digits= 0,
+             col.names = c("Sample", "Months", "N", "Tenure (+1 year)", "Exits (+10 pp)"))
+```
+**Table 11. Excess-return slopes with the sample fixed**
+
+On this sample, the 95% confidence interval for the director departure slope includes zero for both the 3-month and 6-month windows, so those results are not statistically significant. Over 12 months, the point estimate is 0.713 percentage points. When we drop the windows that relied only on a delisting payout at the end, the estimate stays nearly the same at 0.700 percentage points, with a 95% confidence interval from 0.054 to 1.346. This shows there is still  positive link between turnover and 12-month returns after checking the rule.
+
+While, the tenure result is more sensitive . We see that its twelve-month estimate is 0.150 percentage points on the whole common sample and 0.186 after removing the payout-only windows. Only the latter interval excludes zero. Therefore, we may change the whole sample if include  all the firms with incomplete delisting components, as delisitng is related to returns.Therefore, we believe that we should keep the delisitng firms.
+
+##5.Result and limitations
+
+## Accruals Result 
+
+From Section 3.2 and H1 results (Table 6 and Figure 1), we can see that longer-serving boards subsequently have a slightly smaller point estimate for the total accrual gap. Among all firm-years, a one-year difference in average tenure corresponds to a 0.024 percentage-point smaller absolute gap relative to average total assets (95% confidence interval for the tenure slope, \ensuremath{-}0.052 to 0.004 percentage points).   
+
+This might be because a longer-serving director may be more experienced and therefore better able to spot aggressive accounting or credit risks, reducing accruals. However, there is also a simpler explanation: a stable business with predictable customer payments might naturally have both smaller accruals and directors who choose to stay longer. As, our dataset only tracks when directors are appointed and what the financial statements report, so we cannot explained which is the clear reason.  
+
+## Stock Returns Result 
+
+From the H2 return regressions and sensitivity checks (Table 7, Figure 2, and Tables 9–11), we can see that a higher director departure rate result in higher 12-month stock returns. A 10-percentage-point higher departure rate corresponds to a 0.914 percentage-point higher 12-month raw return (95% confidence interval, 0.250 to 1.578 percentage points), and 0.713 percentage points once we subtract the compounded value-weighted market return over the same months (95% confidence interval, 0.065 to 1.360 percentage points).
+
+This might be because board turnover have bring fresh perspectives increase investors intention to invest. However,the 3- and 6-month confidence intervals include zero, therefore, we cannot rely fully on this 12-month result, concluding that higher departure rate will always result in high returns in 12 months. Because our return and board data only capture observed prices and appointment/departure dates rather than what happens inside boardrooms, we cannot tell which is the clear reason or treat the 12-month estimate as a guaranteed trading rule.
+
+## Limitations of our findings
+
+In Section 3.2, Matching literal full names produced mean apparent departures exceeding 75% in both 2009 and 2016. Matching first initials, surnames and available appointment years reduced both means below 9%.  This indicates that the result may still be not reliable enough, as we cannot 100% match all the names. 
+
+In addition, our sample includes ISS boards that we can match to Compustat and CRSP, excluding financial and utility firms. However, we understand that a company's historical CUSIP may change over time. If the company only keep current CUSIP, this makes it difficult to correctly match all the company, affecting the result. 
+
+Thirdly,  missing data of the company also change which companies make it into each regression. We have already included controlled variables, however, it is believed that there must still be other variables we do not include.  
+
+Finally, as mentioned in the "What do the joint tests indicate" and "Stock Returns Result" sections, higher returns and differences in market-adjusted returns could simply be a reward for extra risk that our market benchmark misses rather than a general pattern.
+
+##6.Conclusion
+
+To conclude, our findings show a weak overall linkage between average tenure years, departure rate, and accrual magnitude, though longer tenure is associated with slightly smaller accruals, especially when it is paired with higher turnover and cash-flow accrual measure. While, a higher director departures lead to a  12-month raw and market-adjusted excess returns, concluding that new joiners may be benefiting the company. However, we still cannot conclude that long tenure must harm the company due to the limitations as mentioned above in our findings. Therefore, whether keeping or replacing a specific director actually improves financial reporting or stock returns is still discussable. 
